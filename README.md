@@ -115,19 +115,20 @@ A run is `inconclusive` for every check when the harness failed, a snapshot is m
 
 ## Results
 
-[results/](results/README.md) holds 3,120 runs: 600 on each of 2.19.0, 2.21.2 and 2.22.0, 450 in the plain 2.22.0 rerun, 420 on pr-16961 and 450 on pr-17420. Each folder holds one scenario's 30 runs, with the scenario file, the report and every run's history. Every scenario in `scenarios/medusa/` ran on each of the three versions, pr-16961 ran 14 of them and pr-17420 ran 15, and the plain rerun repeated those 15 on the Medusa 2.22.0 image that pr-17420 was built on.
+[results/](results/README.md) holds 4,020 runs: 600 on each of 2.19.0, 2.21.2 and 2.22.0, 450 in the plain 2.22.0 rerun, 420 on pr-16961, 450 on pr-17420, 450 on 2.23.1 and 450 on combined-17436-16569. Each folder holds one scenario's 30 runs, with the scenario file, the report and every run's history. Every scenario in `scenarios/medusa/` ran on each of 2.19.0, 2.21.2 and 2.22.0, pr-16961 ran 14 of them and pr-17420 ran 15, and the plain rerun repeated those 15 on the Medusa 2.22.0 image that pr-17420 was built on. 2.23.1 and combined-17436-16569 ran the same 15 on one Medusa 2.23.1 image.
 
 CI rechecks every folder with `oversold check --verify` on every push, and anyone can run the same check without Docker ([How to recheck](results/README.md#how-to-recheck)). The repro workflow reruns the known bugs next to their controls on every code change, on the newest version folder, and every Monday on the newest `@medusajs/medusa` release on npm.
 
 - [Findings in detail](results/README.md#findings-in-detail): what the runs showed, with the counts behind each finding.
 - [Bug scenarios side by side](results/README.md#bug-scenarios-side-by-side): each bug scenario on plain 2.22.0, with Redis locking and with each proposed fix.
+- [Build variant combined-17436-16569](results/README.md#build-variant-combined-17436-16569): the unmerged branch next to plain Medusa 2.23.1 on the same image.
 
 ## Targets
 
-- Medusa 2.19.0 (released Aug 13, 2026), 2.21.2 (released Sep 28, 2026) and 2.22.0 (released Oct 21, 2026).
+- Medusa 2.19.0 (released Aug 13, 2026), 2.21.2 (released Sep 28, 2026), 2.22.0 (released Oct 21, 2026) and 2.23.1 (released Nov 26, 2026).
 - One or two Medusa servers on one Postgres database.
 - Medusa's default in-memory locking, or its Redis locking provider, chosen per scenario.
-- Two build variants, each Medusa 2.22.0 with a community fix: pr-16961 ([medusajs/medusa#16961](https://github.com/medusajs/medusa/pull/16961) by pqa-labs) and pr-17420 ([medusajs/medusa#17420](https://github.com/medusajs/medusa/pull/17420) by haranishi).
+- Three build variants: pr-16961 ([medusajs/medusa#16961](https://github.com/medusajs/medusa/pull/16961) by pqa-labs) and pr-17420 ([medusajs/medusa#17420](https://github.com/medusajs/medusa/pull/17420) by haranishi) on Medusa 2.22.0, and combined-17436-16569 on Medusa 2.23.1, the unmerged branch [fix/inventory-batch-for-update-17436-16569](https://github.com/devedux/medusa/tree/fix/inventory-batch-for-update-17436-16569) by devedux, shared on [#17436](https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310).
 
 The seed creates one US region, one stock location and these SKUs:
 
