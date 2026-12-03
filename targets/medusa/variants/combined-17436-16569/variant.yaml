@@ -1,0 +1,17 @@
+schema: oversold.variant/v1
+name: combined-17436-16569
+base_version: 2.23.1
+description: "Medusa 2.23.1 with the unmerged branch fix/inventory-batch-for-update-17436-16569 by devedux, which sums quantities per inventory level and locks level and reservation rows"
+source:
+  repository: https://github.com/devedux/medusa
+  branch: fix/inventory-batch-for-update-17436-16569
+  comment: https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310
+  author: devedux
+  head_sha: ab3ce2fdb5833c218c7ffd42885638a7d5fcc21d
+  base_sha: 01f39c444b980bde087fdaeda1d7b54ba51a9f97
+source_files:
+  - packages/modules/inventory/src/services/inventory-module.ts
+files:
+  - path: "@medusajs/inventory/dist/services/inventory-module.js"
+    replaces_sha256: b5e76a7df18a7180ac63104bed8d124e9d655674ba659af519eeea61fe34d478
+    sha256: f25083fbf9fc3f521b3fd13af7cd854b234a63f73c52eaa7dbac0c531b66f544

@@ -33,11 +33,13 @@ field() {
 base=$(field base_version)
 image=$(field base_image)
 pr=$(field pr)
+repository=$(field repository)
+branch=$(field branch)
 head=$(field head_sha)
 parent=$(field base_sha)
 sources=$(printf '%s\n' "$info" | awk '$1 == "source_file" { print $2 }')
 files=$(printf '%s\n' "$info" | awk '$1 == "file" { print $2 }')
-for v in "$base" "$image" "$pr" "$head" "$parent" "$sources" "$files"; do
+for v in "$base" "$image" "$head" "$parent" "$sources" "$files"; do
 	case "$v" in
 	"" | -) echo "variant $name: variant.yaml is missing base_version, source, source_files or files" >&2; exit 2 ;;
 	esac
@@ -47,17 +49,45 @@ docker image inspect "$image" >/dev/null 2>&1 || {
 	exit 1
 }
 
-repo=${pr#https://github.com/}
-repo=${repo%/pull/*}
+if [ -n "$pr" ] && [ "$pr" != - ]; then
+	repo=${pr#https://github.com/}
+	repo=${repo%/pull/*}
+	from=origin
+	what="pull request $pr"
+elif [ -n "$repository" ] && [ "$repository" != - ] && [ -n "$branch" ] && [ "$branch" != - ]; then
+	repo=medusajs/medusa
+	fork=${repository#https://github.com/}
+	from=$(printf '%s' "$fork" | tr / _)
+	what="branch $branch of $repository"
+else
+	echo "variant $name: variant.yaml has neither source.pr nor source.repository and source.branch" >&2
+	exit 2
+fi
 cache=${OVERSOLD_CACHE:-$root/.cache}/src/$(printf '%s' "$repo" | tr / _)
 if [ ! -d "$cache/.git" ]; then
 	mkdir -p "$cache"
 	git -C "$cache" init -q
 	git -C "$cache" remote add origin "https://github.com/$repo.git"
 fi
-echo "fetching $repo v$base, $parent and $head into $cache"
+echo "fetching $repo v$base and $parent into $cache"
 git -C "$cache" fetch -q --depth 1 --filter=blob:none origin "refs/tags/v$base:refs/tags/v$base"
-git -C "$cache" fetch -q --depth 1 --filter=blob:none origin "$parent" "$head"
+git -C "$cache" fetch -q --depth 1 --filter=blob:none origin "$parent"
+if [ "$from" = origin ]; then
+	echo "fetching $head from $repo"
+	git -C "$cache" fetch -q --depth 1 --filter=blob:none origin "$head"
+else
+	if ! git -C "$cache" remote get-url "$from" >/dev/null 2>&1; then
+		git -C "$cache" remote add "$from" "https://github.com/$fork.git"
+	fi
+	echo "fetching $head from $fork"
+	git -C "$cache" fetch -q --depth 1 --filter=blob:none "$from" "$head"
+	tip=$(git ls-remote "https://github.com/$fork.git" "refs/heads/$branch" | awk '{ print $1 }')
+	if [ "$tip" = "$head" ]; then
+		echo "ok branch $branch of $repository points at $head"
+	else
+		echo "note: branch $branch of $repository now points at ${tip:-nothing}; the variant is built from $head"
+	fi
+fi
 git -C "$cache" cat-file -e "$head^{commit}"
 git -C "$cache" cat-file -e "$parent^{commit}"
 
@@ -92,9 +122,9 @@ for tree in unpatched patched; do
 	git -C "$cache" archive "v$base" package.json yarn.lock _tsconfig.base.json $packages | tar -x -C "$work/$tree"
 done
 git -C "$cache" diff "$parent" "$head" -- $sources > "$work/pr.diff"
-[ -s "$work/pr.diff" ] || { echo "the pull request does not change $sources" >&2; exit 1; }
+[ -s "$work/pr.diff" ] || { echo "the change from $parent to $head does not touch $sources" >&2; exit 1; }
 if ! git -C "$work/patched" apply --check "$work/pr.diff" 2>"$work/apply.err"; then
-	echo "the pull request's source change does not apply cleanly to v$base:" >&2
+	echo "the source change of $what does not apply cleanly to v$base:" >&2
 	cat "$work/apply.err" >&2
 	exit 1
 fi
@@ -110,7 +140,7 @@ for tree in unpatched patched; do
 		exit 1
 	}
 done
-grep '^versions from' "$work/compile-unpatched.log"
+grep -e '^versions from' -e '^tsc from' "$work/compile-unpatched.log"
 
 docker run --rm -v "$work:/work:ro" --entrypoint sh "$image" -c '
 	cd /work/out-unpatched

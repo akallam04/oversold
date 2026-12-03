@@ -174,7 +174,35 @@ func TestVariantInReport(t *testing.T) {
 			t.Errorf("markdown lacks %q:\n%s", want, md)
 		}
 	}
-	b, _ := json.Marshal(Build(file(t), []Entry{pass4(1)}, 1, ""))
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), `"repository"`) || strings.Contains(string(b), `"branch"`) || strings.Contains(string(b), `"comment"`) {
+		t.Errorf("pull request variant written with branch fields: %s", b)
+	}
+
+	branch := pass4(1)
+	branch.History.Target.Variant = &history.Variant{
+		Name:        "combined-17436-16569",
+		BaseVersion: "2.23.1",
+		Source: history.VariantSource{
+			Repository: "https://github.com/devedux/medusa",
+			Branch:     "fix/inventory-batch-for-update-17436-16569",
+			Comment:    "https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310",
+			Author:     "devedux",
+			HeadSHA:    "ab3ce2fdb5833c218c7ffd42885638a7d5fcc21d",
+			BaseSHA:    "01f39c444b980bde087fdaeda1d7b54ba51a9f97",
+		},
+		Files: []history.VariantFile{{Path: "@medusajs/inventory/dist/services/inventory-module.js", ReplacesSHA256: "aaa", SHA256: "bbb"}},
+	}
+	br := Build(file(t), []Entry{branch}, 1, "")
+	want := "- Variant `combined-17436-16569`: Medusa 2.23.1 with the source change of branch `fix/inventory-batch-for-update-17436-16569` of https://github.com/devedux/medusa by devedux, an unmerged branch shared in https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310, head commit `ab3ce2fdb5833c218c7ffd42885638a7d5fcc21d` on base `01f39c444b980bde087fdaeda1d7b54ba51a9f97`\n"
+	if md := br.Markdown(); !strings.Contains(md, want) || !strings.Contains(md, "  - Replaces `@medusajs/inventory/dist/services/inventory-module.js`, sha256 `bbb` (was `aaa`)\n") {
+		t.Errorf("branch variant markdown lacks %q:\n%s", want, md)
+	}
+	if b, _ := json.Marshal(br); strings.Contains(string(b), `"pr"`) || strings.Contains(string(b), `"state"`) {
+		t.Errorf("branch variant written with pull request fields: %s", b)
+	}
+
+	b, _ = json.Marshal(Build(file(t), []Entry{pass4(1)}, 1, ""))
 	for _, key := range []string{`"variant"`, `"image_inputs"`} {
 		if strings.Contains(string(b), key) {
 			t.Errorf("report without a variant written with %s", key)

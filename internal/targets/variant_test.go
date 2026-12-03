@@ -34,8 +34,18 @@ func TestShippedVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Tag() != "2.22.0-pr-16961" || v.PRNumber() != "16961" || v.PRRepo() != "medusajs/medusa" || v.Source.Author != "pqa-labs" || v.Source.Merged == nil || *v.Source.Merged {
+	if v.Tag() != "2.22.0-pr-16961" || v.PRNumber() != "16961" || v.PRRepo() != "medusajs/medusa" || v.Source.Author != "pqa-labs" || v.Source.Merged == nil || *v.Source.Merged || v.IsBranch() {
 		t.Errorf("pr-16961 = %+v", v)
+	}
+	v, err = LoadVariant(root, "medusa", "combined-17436-16569")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := v.Source
+	if !v.IsBranch() || v.Tag() != "2.23.1-combined-17436-16569" || s.Repository != "https://github.com/devedux/medusa" || s.Branch != "fix/inventory-batch-for-update-17436-16569" ||
+		s.Comment != "https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310" || s.Author != "devedux" ||
+		s.HeadSHA != "ab3ce2fdb5833c218c7ffd42885638a7d5fcc21d" || s.BaseSHA != "01f39c444b980bde087fdaeda1d7b54ba51a9f97" || !strings.Contains(v.Description, "unmerged branch") {
+		t.Errorf("combined-17436-16569 = %+v", v)
 	}
 }
 
@@ -43,9 +53,14 @@ const variantFile = "built.js"
 
 func writeVariant(t *testing.T, yaml string) string {
 	t.Helper()
+	return writeNamedVariant(t, "pr-7", yaml)
+}
+
+func writeNamedVariant(t *testing.T, name, yaml string) string {
+	t.Helper()
 	root := t.TempDir()
 	writeVersion(t, root, "2.30.1", goodPackage, goodLock)
-	dir := filepath.Join(root, "targets", "medusa", "variants", "pr-7")
+	dir := filepath.Join(root, "targets", "medusa", "variants", name)
 	if err := os.MkdirAll(filepath.Join(dir, "files", "@medusajs", "cart", "dist"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +150,70 @@ func TestVariantIsStrict(t *testing.T) {
 	}
 	if _, err := LoadVariant(root, "medusa", "../pr-7"); err == nil || !strings.Contains(err.Error(), "must be kebab-case") {
 		t.Errorf("bad name: err = %v", err)
+	}
+}
+
+func goodBranchVariantYAML() string {
+	sum := sha256.Sum256([]byte(variantFile))
+	return `schema: oversold.variant/v1
+name: branch-7
+base_version: 2.30.1
+description: "Medusa 2.30.1 with the unmerged branch fix/cart-7 by someone"
+source:
+  repository: https://github.com/someone/medusa
+  branch: fix/cart-7
+  comment: https://github.com/medusajs/medusa/issues/7#issuecomment-70
+  author: someone
+  head_sha: 1111111111111111111111111111111111111111
+  base_sha: 2222222222222222222222222222222222222222
+source_files:
+  - packages/modules/cart/src/a.ts
+files:
+  - path: "@medusajs/cart/dist/a.js"
+    replaces_sha256: 3333333333333333333333333333333333333333333333333333333333333333
+    sha256: ` + hex.EncodeToString(sum[:]) + "\n"
+}
+
+func TestBranchVariant(t *testing.T) {
+	good := goodBranchVariantYAML()
+	v, err := LoadVariant(writeNamedVariant(t, "branch-7", good), "medusa", "branch-7")
+	if err != nil {
+		t.Fatalf("good branch variant: %v", err)
+	}
+	if !v.IsBranch() || v.SourceURL() != "https://github.com/someone/medusa/tree/fix/cart-7" || v.Source.Comment != "https://github.com/medusajs/medusa/issues/7#issuecomment-70" || v.Tag() != "2.30.1-branch-7" {
+		t.Errorf("branch variant = %+v, source %s", v, v.SourceURL())
+	}
+	pr, err := LoadVariant(writeVariant(t, goodVariantYAML()), "medusa", "pr-7")
+	if err != nil || pr.IsBranch() || pr.SourceURL() != "https://github.com/medusajs/medusa/pull/7" {
+		t.Errorf("pull request variant read as a branch: %+v, %v", pr, err)
+	}
+
+	tests := []struct {
+		name, yaml, want string
+	}{
+		{"unknown source field", strings.Replace(good, "  author: someone\n", "  author: someone\n  email: x\n", 1), "field email not found"},
+		{"pr and branch", strings.Replace(good, "  author: someone\n", "  author: someone\n  pr: https://github.com/medusajs/medusa/pull/7\n", 1), "source: give pr for a pull request, or repository, branch and comment for a branch, not both"},
+		{"repository url", strings.Replace(good, "https://github.com/someone/medusa\n", "https://github.com/someone/medusa/tree/fix/cart-7\n", 1), "source.repository: got"},
+		{"repository missing", strings.Replace(good, "  repository: https://github.com/someone/medusa\n", "", 1), `source.repository: got ""`},
+		{"branch with spaces", strings.Replace(good, "branch: fix/cart-7", `branch: "fix cart"`, 1), `source.branch: got "fix cart"`},
+		{"branch with dots", strings.Replace(good, "branch: fix/cart-7", "branch: fix/../cart", 1), `source.branch: got "fix/../cart"`},
+		{"branch missing", strings.Replace(good, "  branch: fix/cart-7\n", "", 1), `source.branch: got ""`},
+		{"comment without anchor", strings.Replace(good, "issues/7#issuecomment-70", "issues/7", 1), "source.comment: got"},
+		{"comment missing", strings.Replace(good, "  comment: https://github.com/medusajs/medusa/issues/7#issuecomment-70\n", "", 1), `source.comment: got ""`},
+		{"state on a branch", strings.Replace(good, "  author: someone\n", "  author: someone\n  state: open\n", 1), "source.state: only a pull request has a state"},
+		{"merged on a branch", strings.Replace(good, "  author: someone\n", "  author: someone\n  merged: false\n", 1), "source.merged: only a pull request is merged or not"},
+		{"author", strings.Replace(good, "author: someone", "author: some@one.example", 1), "source.author: got"},
+		{"short base", strings.Replace(good, "base_sha: 2222222222222222222222222222222222222222", "base_sha: 2222", 1), "source.base_sha: got"},
+		{"no credit", strings.Replace(good, " by someone", "", 1), "description: name the branch fix/cart-7 and its author someone"},
+		{"no branch in description", strings.Replace(good, " fix/cart-7 by", " by", 1), "description: name the branch fix/cart-7 and its author someone"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadVariant(writeNamedVariant(t, "branch-7", tt.yaml), "medusa", "branch-7")
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }
 

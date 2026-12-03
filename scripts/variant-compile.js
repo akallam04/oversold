@@ -14,8 +14,11 @@ const serverModules = "/server/node_modules"
 const tools = "/tmp/variant-tools"
 const build = "/tmp/variant-build"
 
-function lockVersion(lock, name, range) {
-  const header = `${name}@npm:${range}`
+function lockKey(name, range) {
+  return range.startsWith("npm:") ? `${name}@${range}` : `${name}@npm:${range}`
+}
+
+function lockEntry(lock, header) {
   const lines = lock.split("\n")
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -26,14 +29,56 @@ function lockVersion(lock, name, range) {
     if (!keys.includes(header)) {
       continue
     }
+    const entry = { version: "", resolution: "", bins: [] }
+    let inBin = false
     for (let j = i + 1; j < lines.length && lines[j].startsWith(" "); j++) {
-      const m = lines[j].match(/^  version: (\S+)$/)
-      if (m) {
-        return m[1]
+      const l = lines[j]
+      if (l.startsWith("    ")) {
+        if (inBin) {
+          entry.bins.push(l.trim().split(":")[0])
+        }
+        continue
+      }
+      inBin = l === "  bin:"
+      const v = l.match(/^  version: (\S+)$/)
+      if (v) {
+        entry.version = v[1]
+      }
+      const r = l.match(/^  resolution: "(.+)"$/)
+      if (r) {
+        entry.resolution = r[1]
       }
     }
+    return entry
   }
-  throw new Error(`yarn.lock has no entry for ${header}`)
+  return null
+}
+
+function lockVersion(lock, name, range) {
+  const entry = lockEntry(lock, lockKey(name, range))
+  if (!entry || !entry.version) {
+    throw new Error(`yarn.lock has no entry for ${lockKey(name, range)}`)
+  }
+  return entry.version
+}
+
+function tscProvider(lock, deps) {
+  const found = []
+  for (const [name, range] of Object.entries(deps)) {
+    const entry = lockEntry(lock, lockKey(name, range))
+    if (entry && entry.bins.includes("tsc")) {
+      found.push({ name, range, entry })
+    }
+  }
+  if (found.length !== 1) {
+    throw new Error(`want exactly one root dependency whose yarn.lock entry has a tsc binary, found ${found.map((f) => f.name).join(", ") || "none"}`)
+  }
+  const { name, range, entry } = found[0]
+  const at = entry.resolution.lastIndexOf("@npm:")
+  if (at <= 0 || entry.resolution.slice(0, at) !== "typescript" || entry.resolution.slice(at + 5) !== entry.version) {
+    throw new Error(`the tsc binary of ${name}@${range} resolves to ${entry.resolution}, not to a typescript release`)
+  }
+  return { name, range, version: entry.version }
 }
 
 function run(cmd, args, cwd) {
@@ -43,14 +88,16 @@ function run(cmd, args, cwd) {
 const rootPkg = JSON.parse(fs.readFileSync(path.join(src, "package.json"), "utf8"))
 const lock = fs.readFileSync(path.join(src, "yarn.lock"), "utf8")
 const dev = rootPkg.devDependencies
+const compiler = tscProvider(lock, Object.assign({}, rootPkg.dependencies, dev))
 const versions = {
-  typescript: lockVersion(lock, "typescript", dev.typescript),
+  typescript: compiler.version,
   "tsc-alias": lockVersion(lock, "tsc-alias", dev["tsc-alias"]),
   "@types/node": lockVersion(lock, "@types/node", dev["@types/node"]),
-  "@types/jest": lockVersion(lock, "@types/jest", "*"),
+  "@types/jest": lockVersion(lock, "@types/jest", dev["@types/jest"] || "*"),
   "expect-type": lockVersion(lock, "expect-type", dev["expect-type"]),
 }
 console.log(`versions from Medusa's yarn.lock: ${JSON.stringify(versions)}`)
+console.log(`tsc from the root dependency ${compiler.name}@${compiler.range}`)
 
 const imageTs = require(path.join(serverModules, "typescript/package.json")).version
 const tsDir = imageTs === versions.typescript ? path.join(serverModules, "typescript") : path.join(tools, "node_modules/typescript")

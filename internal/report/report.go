@@ -247,7 +247,12 @@ func (r *Report) Markdown() string {
 		checkedState = "with uncommitted changes"
 	}
 	fmt.Fprintf(&b, "- Verdicts computed by Oversold commit: `%s` (%s)\n", r.CheckedBy.Commit, checkedState)
-	if v := r.Variant; v != nil {
+	if v := r.Variant; v != nil && v.Source.Branch != "" {
+		fmt.Fprintf(&b, "- Variant `%s`: Medusa %s with the source change of branch `%s` of %s by %s, an unmerged branch shared in %s, head commit `%s` on base `%s`\n", v.Name, v.BaseVersion, v.Source.Branch, v.Source.Repository, v.Source.Author, v.Source.Comment, v.Source.HeadSHA, v.Source.BaseSHA)
+		for _, f := range v.Files {
+			fmt.Fprintf(&b, "  - Replaces `%s`, sha256 `%s` (was `%s`)\n", f.Path, f.SHA256, f.ReplacesSHA256)
+		}
+	} else if v != nil {
 		merged := "not merged"
 		if v.Source.Merged {
 			merged = "merged"

@@ -61,7 +61,7 @@ func variantCmd(args []string, stdout, stderr io.Writer) int {
 				code = expect.ExitUsage
 				continue
 			}
-			fmt.Fprintf(stdout, "%s  medusa %s  %s by %s\n", v.Name, v.BaseVersion, v.Source.PR, v.Source.Author)
+			fmt.Fprintf(stdout, "%s  medusa %s  %s by %s\n", v.Name, v.BaseVersion, v.SourceURL(), v.Source.Author)
 		}
 		return code
 	}
@@ -82,8 +82,8 @@ func variantCmd(args []string, stdout, stderr io.Writer) int {
 		if v.Source.Merged != nil {
 			merged = fmt.Sprint(*v.Source.Merged)
 		}
-		fmt.Fprintf(stdout, "name %s\nbase_version %s\nbase_image %s:%s\npr %s\nauthor %s\nstate %s\nmerged %s\nhead_sha %s\nbase_sha %s\n",
-			dash(v.Name), dash(v.BaseVersion), names.ImagePrefix, dash(v.BaseVersion), dash(v.Source.PR), dash(v.Source.Author), dash(v.Source.State), merged, dash(v.Source.HeadSHA), dash(v.Source.BaseSHA))
+		fmt.Fprintf(stdout, "name %s\nbase_version %s\nbase_image %s:%s\npr %s\nrepository %s\nbranch %s\ncomment %s\nauthor %s\nstate %s\nmerged %s\nhead_sha %s\nbase_sha %s\n",
+			dash(v.Name), dash(v.BaseVersion), names.ImagePrefix, dash(v.BaseVersion), dash(v.Source.PR), dash(v.Source.Repository), dash(v.Source.Branch), dash(v.Source.Comment), dash(v.Source.Author), dash(v.Source.State), merged, dash(v.Source.HeadSHA), dash(v.Source.BaseSHA))
 		for _, f := range v.SourceFiles {
 			fmt.Fprintf(stdout, "source_file %s\n", f)
 		}

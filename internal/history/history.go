@@ -245,12 +245,15 @@ type Variant struct {
 }
 
 type VariantSource struct {
-	PR      string `json:"pr"`
-	Author  string `json:"author"`
-	State   string `json:"state"`
-	Merged  bool   `json:"merged"`
-	HeadSHA string `json:"head_sha"`
-	BaseSHA string `json:"base_sha"`
+	PR         string `json:"pr,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	Author     string `json:"author"`
+	State      string `json:"state,omitempty"`
+	Merged     bool   `json:"merged"`
+	HeadSHA    string `json:"head_sha"`
+	BaseSHA    string `json:"base_sha"`
 }
 
 type VariantFile struct {

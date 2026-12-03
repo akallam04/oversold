@@ -31,6 +31,9 @@ var (
 	commitSHA   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	fileSHA     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	pullURL     = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*$`)
+	repoURL     = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	commentURL  = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[1-9][0-9]*#issuecomment-[1-9][0-9]*$`)
+	branchName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
 )
 
 type Variant struct {
@@ -44,12 +47,15 @@ type Variant struct {
 }
 
 type VariantSource struct {
-	PR      string `yaml:"pr"`
-	Author  string `yaml:"author"`
-	State   string `yaml:"state"`
-	Merged  *bool  `yaml:"merged"`
-	HeadSHA string `yaml:"head_sha"`
-	BaseSHA string `yaml:"base_sha"`
+	PR         string `yaml:"pr"`
+	Repository string `yaml:"repository"`
+	Branch     string `yaml:"branch"`
+	Comment    string `yaml:"comment"`
+	Author     string `yaml:"author"`
+	State      string `yaml:"state"`
+	Merged     *bool  `yaml:"merged"`
+	HeadSHA    string `yaml:"head_sha"`
+	BaseSHA    string `yaml:"base_sha"`
 }
 
 type VariantFile struct {
@@ -154,24 +160,48 @@ func (v *Variant) validate(root, engine, name string) []string {
 		add("description: required")
 	case strings.ContainsAny(d, "\r\n") || len(d) > MaxVariantDescription:
 		add("description: one line of at most %d characters", MaxVariantDescription)
-	case pullURL.MatchString(v.Source.PR) && (!strings.Contains(d, "#"+v.PRNumber()) || !strings.Contains(d, v.Source.Author)):
+	case v.IsBranch() && (!strings.Contains(d, v.Source.Branch) || !strings.Contains(d, v.Source.Author)):
+		add("description: name the branch %s and its author %s", v.Source.Branch, v.Source.Author)
+	case !v.IsBranch() && pullURL.MatchString(v.Source.PR) && (!strings.Contains(d, "#"+v.PRNumber()) || !strings.Contains(d, v.Source.Author)):
 		add("description: name the pull request as #%s and its author %s", v.PRNumber(), v.Source.Author)
 	}
 
 	s := v.Source
-	if !pullURL.MatchString(s.PR) {
+	if v.IsBranch() {
+		if s.PR != "" {
+			add("source: give pr for a pull request, or repository, branch and comment for a branch, not both")
+		}
+		if !repoURL.MatchString(s.Repository) {
+			add("source.repository: got %q, want a repository URL like https://github.com/owner/repo", s.Repository)
+		}
+		if !branchName.MatchString(s.Branch) || len(s.Branch) > 200 || strings.Contains(s.Branch, "..") || strings.HasSuffix(s.Branch, ".lock") {
+			add("source.branch: got %q, want a branch name", s.Branch)
+		}
+		if !commentURL.MatchString(s.Comment) {
+			add("source.comment: got %q, want the URL of the comment that shared the branch, like https://github.com/owner/repo/issues/123#issuecomment-456", s.Comment)
+		}
+	} else if !pullURL.MatchString(s.PR) {
 		add("source.pr: got %q, want a pull request URL like https://github.com/owner/repo/pull/123", s.PR)
 	}
 	if !githubLogin.MatchString(s.Author) {
 		add("source.author: got %q, want a GitHub login", s.Author)
 	}
-	if s.State != "open" && s.State != "closed" {
-		add("source.state: got %q, want open or closed", s.State)
-	}
-	if s.Merged == nil {
-		add("source.merged: required, true or false")
-	} else if *s.Merged && s.State != "closed" {
-		add("source.merged: a merged pull request is closed")
+	if v.IsBranch() {
+		if s.State != "" {
+			add("source.state: only a pull request has a state")
+		}
+		if s.Merged != nil {
+			add("source.merged: only a pull request is merged or not")
+		}
+	} else {
+		if s.State != "open" && s.State != "closed" {
+			add("source.state: got %q, want open or closed", s.State)
+		}
+		if s.Merged == nil {
+			add("source.merged: required, true or false")
+		} else if *s.Merged && s.State != "closed" {
+			add("source.merged: a merged pull request is closed")
+		}
 	}
 	if !commitSHA.MatchString(s.HeadSHA) {
 		add("source.head_sha: got %q, want a full 40-character commit SHA", s.HeadSHA)
@@ -258,6 +288,17 @@ func (v *Variant) validate(root, engine, name string) []string {
 
 func (v *Variant) Tag() string {
 	return v.BaseVersion + "-" + v.Name
+}
+
+func (v *Variant) IsBranch() bool {
+	return v.Source.Repository != "" || v.Source.Branch != "" || v.Source.Comment != ""
+}
+
+func (v *Variant) SourceURL() string {
+	if v.IsBranch() {
+		return v.Source.Repository + "/tree/" + v.Source.Branch
+	}
+	return v.Source.PR
 }
 
 func (v *Variant) PRNumber() string {
