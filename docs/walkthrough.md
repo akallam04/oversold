@@ -124,6 +124,35 @@ From the issue reports ([#16502](https://github.com/medusajs/medusa/issues/16502
 
 Both fixes change the same function in Medusa, `ensureInventoryLevels`, so they don't apply on top of each other.
 
+## One change for both
+
+Another developer, devedux, then wrote one change that does both: it adds up cart lines that use the same stock, and it locks the stock rows in the database. It is an unmerged branch, [shared on #17436](https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310) for testing. It applies to Medusa 2.23.1, so Oversold built 2.23.1 with it and ran the same 15 scenarios, 30 times each, next to 2.23.1 as released on the same image.
+
+| Medusa 2.23.1, 30 tries each | Last item sold twice | Cart of 8 accepted with 6 in stock |
+|---|---|---|
+| As released | [30 of 30](../results/last-unit-two-servers/2.23.1/report.md) | [30 of 30](../results/single-cart-over-demand/2.23.1/report.md) |
+| With the combined fix | [0 of 30](../results/last-unit-two-servers/2.23.1-combined-17436-16569/report.md) | [0 of 30](../results/single-cart-over-demand/2.23.1-combined-17436-16569/report.md) |
+
+With the combined fix, no check failed in any of its 450 runs. Run 13 of the last-item test with the fix ([saved run](../results/last-unit-two-servers/2.23.1-combined-17436-16569/run-013.json.gz)):
+
+```mermaid
+sequenceDiagram
+    participant A as Shopper A
+    participant S1 as Server 1
+    participant DB as Shared database
+    participant S2 as Server 2
+    participant B as Shopper B
+    Note over DB: 1 Solo in stock
+    A->>S1: Place order
+    B->>S2: Place order
+    Note over A,B: Both sent within 0.01 ms of each other
+    S1-->>A: Order confirmed, after 129 ms
+    S2-->>B: Not enough stock available, after 135 ms
+    Note over DB: 1 order for the 1 Solo
+```
+
+The database after: 1 Solo in stock, 1 order, 1 unit held, and the store's own count of held units is 1.
+
 ## Check it yourself
 
 Recheck every verdict from the saved runs, with Go and no Docker:
@@ -132,6 +161,7 @@ Recheck every verdict from the saved runs, with Go and no Docker:
 make build
 ./bin/oversold check --verify results/last-unit-two-servers/2.22.0-2026-11-13
 ./bin/oversold check --verify results/single-cart-over-demand/2.22.0-2026-11-13
+./bin/oversold check --verify results/last-unit-two-servers/2.23.1-combined-17436-16569
 ```
 
 `check --verify` recomputes every verdict and report from the saved runs and exits 0 only when they match. To see the two race calls of run 13:
@@ -142,4 +172,4 @@ gunzip -c results/last-unit-two-servers/2.22.0-2026-11-13/run-013.json.gz | jq -
 
 ## Credit
 
-Both bugs come from Medusa's public issue tracker. Fix #16961 is by pqa-labs and fix #17420 is by haranishi, and both were closed without being merged. Oversold reproduced the bugs and ran the fixes through the same tests.
+Both bugs come from Medusa's public issue tracker. Fix #16961 is by pqa-labs and fix #17420 is by haranishi, and both were closed without being merged. The combined fix is an unmerged branch by devedux. Oversold reproduced the bugs and ran the fixes through the same tests.

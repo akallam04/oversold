@@ -40,23 +40,25 @@ Why it happens: by default, each server keeps its lock on the item in its own me
 
 ## What it showed
 
-Tested on three Medusa releases from 2026 (2.19.0, 2.21.2 and 2.22.0):
+Tested on four Medusa releases from 2026 (2.19.0, 2.21.2, 2.22.0 and 2.23.1):
 
-- **The last item, sold twice.** When the store ran on two servers, as shops do to handle more visitors, both shoppers got the last item in 87 of 90 tries with Medusa's default setup. With the shared lock Medusa's docs recommend for more than one server, it happened in 0 of 90. ([#17032](https://github.com/medusajs/medusa/issues/17032), [#16569](https://github.com/medusajs/medusa/issues/16569))
+- **The last item, sold twice.** When the store ran on two servers, as shops do to handle more visitors, both shoppers got the last item in 117 of 120 tries with Medusa's default setup. With the shared lock Medusa's docs recommend for more than one server, it happened in 0 of 90 tries on the first three releases. ([#17032](https://github.com/medusajs/medusa/issues/17032), [#16569](https://github.com/medusajs/medusa/issues/16569))
 - **The cart that didn't add up.** A cart with 4 single widgets and 2 two-packs needs 8 widgets. With only 6 in stock, the store accepted it in 30 of 30 tries on every release, because it checked each line of the cart on its own and never added them up. This one needs no rush: one shopper, one click. ([#16502](https://github.com/medusajs/medusa/issues/16502), [#17436](https://github.com/medusajs/medusa/issues/17436))
-- **Two proposed fixes, tested.** Other developers proposed a fix for each bug. Oversold built the store with each fix and ran the same tests. Each fix stopped its own bug, and neither stopped both:
+- **Fixes, tested.** Other developers proposed a fix for each bug. Oversold built the store with each fix and ran the same tests. Each fix stopped its own bug, and neither stopped both. Then another developer wrote one change for both bugs and shared it for testing. On 2.23.1 it stopped both, and no check failed in any of its 450 runs:
 
-| Medusa 2.22.0, 30 tries each | Last item sold twice | Cart of 8 accepted with 6 in stock |
+| 30 tries each | Last item sold twice | Cart of 8 accepted with 6 in stock |
 |---|---|---|
-| As released | 30 of 30 | 30 of 30 |
-| With fix [#17420](https://github.com/medusajs/medusa/pull/17420) | 0 of 30 | 30 of 30 |
-| With fix [#16961](https://github.com/medusajs/medusa/pull/16961) | 30 of 30 | 0 of 30 |
+| 2.22.0 as released | 30 of 30 | 30 of 30 |
+| 2.22.0 with fix [#17420](https://github.com/medusajs/medusa/pull/17420) | 0 of 30 | 30 of 30 |
+| 2.22.0 with fix [#16961](https://github.com/medusajs/medusa/pull/16961) | 30 of 30 | 0 of 30 |
+| 2.23.1 as released | 30 of 30 | 30 of 30 |
+| 2.23.1 with [the combined fix](https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310) | 0 of 30 | 0 of 30 |
 
-The bugs were reported by other people on Medusa's public issue tracker, and the two fixes were proposed by other developers. Oversold turned each report into a repeatable test, measured how often each bug happens, and checked both fixes.
+The bugs were reported by other people on Medusa's public issue tracker, and the fixes were written by other developers. None of the fixes has been merged into Medusa. Oversold turned each report into a repeatable test, measured how often each bug happens, and checked each fix.
 
 ## In numbers
 
-- 3,120 recorded test runs, each saved in full in [results/](results/README.md).
+- 4,020 recorded test runs, each saved in full in [results/](results/README.md).
 - Every saved result is rechecked automatically on every change.
 - It only tests copies running on the local machine, never real stores.
 
