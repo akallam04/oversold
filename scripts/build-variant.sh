@@ -103,8 +103,11 @@ if ! awk 'FNR == NR { want = want $0 "\n"; next } { have = have $0 "\n" } END { 
 fi
 echo "ok $notice holds the LICENSE text of $repo at v$base"
 if git -C "$cache" cat-file -e "v$base:ENTERPRISE-LICENSE.md" 2>/dev/null; then
-	git -C "$cache" show "v$base:ENTERPRISE-LICENSE.md" | sed -n 's/^- `\(.*\)`$/\1/p' > "$work/enterprise.paths"
-	[ -s "$work/enterprise.paths" ] || { echo "could not read the list of paths in ENTERPRISE-LICENSE.md at v$base" >&2; exit 1; }
+	git -C "$cache" show "v$base:ENTERPRISE-LICENSE.md" | sed -n 's/^- `\([^`]*\)`.*$/\1/p' > "$work/enterprise.paths"
+	if [ ! -s "$work/enterprise.paths" ] || grep -q '[ `,]' "$work/enterprise.paths"; then
+		echo "could not read the list of paths in ENTERPRISE-LICENSE.md at v$base" >&2
+		exit 1
+	fi
 	for f in $sources; do
 		while IFS= read -r p; do
 			case "$p" in
