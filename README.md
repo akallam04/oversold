@@ -40,11 +40,11 @@ Why it happens: by default, each server keeps its lock on the item in its own me
 
 ## What it showed
 
-Tested on four Medusa releases from 2026 (2.19.0, 2.21.2, 2.22.0 and 2.23.1):
+Tested on five Medusa releases from 2026 (2.19.0, 2.21.2, 2.22.0, 2.23.1 and 2.25.1):
 
-- **The last item, sold twice.** When the store ran on two servers, as shops do to handle more visitors, both shoppers got the last item in 117 of 120 tries with Medusa's default setup. With the shared lock Medusa's docs recommend for more than one server, it happened in 0 of 90 tries on the first three releases. ([#17032](https://github.com/medusajs/medusa/issues/17032), [#16569](https://github.com/medusajs/medusa/issues/16569))
-- **The cart that didn't add up.** A cart with 4 single widgets and 2 two-packs needs 8 widgets. With only 6 in stock, the store accepted it in 30 of 30 tries on every release, because it checked each line of the cart on its own and never added them up. This one needs no rush: one shopper, one click. ([#16502](https://github.com/medusajs/medusa/issues/16502), [#17436](https://github.com/medusajs/medusa/issues/17436))
-- **Fixes, tested.** Other developers proposed a fix for each bug. Oversold built the store with each fix and ran the same tests. Each fix stopped its own bug, and neither stopped both. Then another developer wrote one change for both bugs and shared it for testing. On 2.23.1 it stopped both, and no check failed in any of its 450 runs:
+- **The last item, sold twice.** When the store ran on two servers, as shops do to handle more visitors, both shoppers got the last item in 147 of 150 tries with Medusa's default setup. With the shared lock Medusa's docs recommend for more than one server, it happened in 0 of 90 tries on the first three releases. ([#17032](https://github.com/medusajs/medusa/issues/17032), [#16569](https://github.com/medusajs/medusa/issues/16569))
+- **The cart that didn't add up.** A cart with 4 single widgets and 2 two-packs needs 8 widgets. With only 6 in stock, the store accepted it in 30 of 30 tries on each of the first four releases, because it checked each line of the cart on its own and never added them up. Medusa fixed this in 2.25.1, and the same cart was then refused in 30 of 30. This one needs no rush: one shopper, one click. ([#16502](https://github.com/medusajs/medusa/issues/16502), [#17436](https://github.com/medusajs/medusa/issues/17436))
+- **Fixes, tested.** Before that, other developers had proposed a fix for each bug. Oversold built the store with each fix and ran the same tests. Each fix stopped its own bug, and neither stopped both. Then another developer wrote one change for both bugs and shared it for testing. On 2.23.1 it stopped both, and no check failed in any of its 450 runs:
 
 | 30 tries each | Last item sold twice | Cart of 8 accepted with 6 in stock |
 |---|---|---|
@@ -53,12 +53,13 @@ Tested on four Medusa releases from 2026 (2.19.0, 2.21.2, 2.22.0 and 2.23.1):
 | 2.22.0 with fix [#16961](https://github.com/medusajs/medusa/pull/16961) | 30 of 30 | 0 of 30 |
 | 2.23.1 as released | 30 of 30 | 30 of 30 |
 | 2.23.1 with [the combined fix](https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310) | 0 of 30 | 0 of 30 |
+| 2.25.1 as released, with Medusa's own [cart fix](https://github.com/medusajs/medusa/pull/18413) | 30 of 30 | 0 of 30 |
 
-The bugs were reported by other people on Medusa's public issue tracker, and the fixes were written by other developers. None of the fixes has been merged into Medusa. Oversold turned each report into a repeatable test, measured how often each bug happens, and checked each fix.
+The bugs were reported by other people on Medusa's public issue tracker, and the fixes were written by other developers. None of the three proposed fixes has been merged into Medusa. Medusa wrote its own fix for the cart bug, and Oversold's weekly check flagged it on Dec 21, 2026, the day 2.25.1 came out. The two-server bug still happens on 2.25.1 with the default setup.
 
 ## In numbers
 
-- 4,020 recorded test runs, each saved in full in [results/](results/README.md).
+- 4,470 recorded test runs, each saved in full in [results/](results/README.md).
 - Every saved result is rechecked automatically on every change.
 - It only tests copies running on the local machine, never real stores.
 
@@ -120,17 +121,18 @@ A run is `inconclusive` for every check when the harness failed, a snapshot is m
 
 ## Results
 
-[results/](results/README.md) holds 4,020 runs: 600 on each of 2.19.0, 2.21.2 and 2.22.0, 450 in the plain 2.22.0 rerun, 420 on pr-16961, 450 on pr-17420, 450 on 2.23.1 and 450 on combined-17436-16569. Each folder holds one scenario's 30 runs, with the scenario file, the report and every run's history. Every scenario in `scenarios/medusa/` ran on each of 2.19.0, 2.21.2 and 2.22.0, pr-16961 ran 14 of them and pr-17420 ran 15, and the plain rerun repeated those 15 on the Medusa 2.22.0 image that pr-17420 was built on. 2.23.1 and combined-17436-16569 ran the same 15 on one Medusa 2.23.1 image.
+[results/](results/README.md) holds 4,470 runs: 600 on each of 2.19.0, 2.21.2 and 2.22.0, 450 in the plain 2.22.0 rerun, 420 on pr-16961, 450 on pr-17420, 450 on 2.23.1, 450 on combined-17436-16569 and 450 on 2.25.1. Each folder holds one scenario's 30 runs, with the scenario file, the report and every run's history. Every scenario in `scenarios/medusa/` ran on each of 2.19.0, 2.21.2 and 2.22.0, pr-16961 ran 14 of them and pr-17420 ran 15, and the plain rerun repeated those 15 on the Medusa 2.22.0 image that pr-17420 was built on. 2.23.1 and combined-17436-16569 ran the same 15 on one Medusa 2.23.1 image, and 2.25.1 ran the same 15 on Medusa 2.25.1.
 
 CI rechecks every folder with `oversold check --verify` on every push, and anyone can run the same check without Docker ([How to recheck](results/README.md#how-to-recheck)). The repro workflow reruns the known bugs next to their controls on every code change, on the newest version folder, and every Monday on the newest `@medusajs/medusa` release on npm.
 
 - [Findings in detail](results/README.md#findings-in-detail): what the runs showed, with the counts behind each finding.
 - [Bug scenarios side by side](results/README.md#bug-scenarios-side-by-side): each bug scenario on plain 2.22.0, with Redis locking and with each proposed fix.
 - [Build variant combined-17436-16569](results/README.md#build-variant-combined-17436-16569): the unmerged branch next to plain Medusa 2.23.1 on the same image.
+- [Medusa 2.25.1](results/README.md#medusa-2251): Medusa 2.25.1, which has Medusa's own fix for the cart, next to plain Medusa 2.23.1.
 
 ## Targets
 
-- Medusa 2.19.0 (released Aug 13, 2026), 2.21.2 (released Sep 28, 2026), 2.22.0 (released Oct 21, 2026) and 2.23.1 (released Nov 26, 2026).
+- Medusa 2.19.0 (released Aug 13, 2026), 2.21.2 (released Sep 28, 2026), 2.22.0 (released Oct 21, 2026), 2.23.1 (released Nov 26, 2026) and 2.25.1 (released Dec 21, 2026).
 - One or two Medusa servers on one Postgres database.
 - Medusa's default in-memory locking, or its Redis locking provider, chosen per scenario.
 - Three build variants: pr-16961 ([medusajs/medusa#16961](https://github.com/medusajs/medusa/pull/16961) by pqa-labs) and pr-17420 ([medusajs/medusa#17420](https://github.com/medusajs/medusa/pull/17420) by haranishi) on Medusa 2.22.0, and combined-17436-16569 on Medusa 2.23.1, the unmerged branch [fix/inventory-batch-for-update-17436-16569](https://github.com/devedux/medusa/tree/fix/inventory-batch-for-update-17436-16569) by devedux, shared on [#17436](https://github.com/medusajs/medusa/issues/17436#issuecomment-7293011310).

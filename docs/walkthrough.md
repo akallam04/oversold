@@ -153,6 +153,17 @@ sequenceDiagram
 
 The database after: 1 Solo in stock, 1 order, 1 unit held, and the store's own count of held units is 1.
 
+## Medusa's own fix for the cart
+
+Medusa 2.25.1, released on Dec 21, 2026, has [Medusa's own fix](https://github.com/medusajs/medusa/pull/18413) for the cart from Part 2: it adds up the cart lines that use the same stock. It does not change how servers lock stock, so Part 1 still happens.
+
+| 30 tries each | Last item sold twice | Cart of 8 accepted with 6 in stock |
+|---|---|---|
+| Medusa 2.23.1 | [30 of 30](../results/last-unit-two-servers/2.23.1/report.md) | [30 of 30](../results/single-cart-over-demand/2.23.1/report.md) |
+| Medusa 2.25.1 | [30 of 30](../results/last-unit-two-servers/2.25.1/report.md) | [0 of 30](../results/single-cart-over-demand/2.25.1/report.md) |
+
+In every 2.25.1 run the cart was refused with "Not enough stock available", and nothing was held.
+
 ## Check it yourself
 
 Recheck every verdict from the saved runs, with Go and no Docker:
@@ -172,4 +183,4 @@ gunzip -c results/last-unit-two-servers/2.22.0-2026-11-13/run-013.json.gz | jq -
 
 ## Credit
 
-Both bugs come from Medusa's public issue tracker. Fix #16961 is by pqa-labs and fix #17420 is by haranishi, and both were closed without being merged. The combined fix is an unmerged branch by devedux. Oversold reproduced the bugs and ran the fixes through the same tests.
+Both bugs come from Medusa's public issue tracker. Fix #16961 is by pqa-labs and fix #17420 is by haranishi, and both were closed without being merged. The combined fix is an unmerged branch by devedux. The cart fix in 2.25.1 is Medusa's own. Oversold reproduced the bugs and ran the fixes through the same tests.
