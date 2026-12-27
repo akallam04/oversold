@@ -164,7 +164,7 @@ func expectCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("expect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	runs := fs.Int("runs", 0, "runs per case, overrides the file")
-	version := fs.String("version", "", "medusa version to run every case on, default the newest folder under targets/medusa/versions")
+	version := fs.String("version", "", "medusa version to run the cases that cover it on, default the newest folder under targets/medusa/versions")
 
 	var file string
 	rest := args
@@ -209,6 +209,10 @@ func expectCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "oversold expect: --version %s: medusa versions Oversold builds are %s\n", used, strings.Join(versions, ", "))
 		return expect.ExitUsage
 	}
+	if covered, _ := f.Expectations.For(used); len(covered) == 0 {
+		fmt.Fprintf(stderr, "oversold expect: no case in %s covers medusa %s\n", file, used)
+		return expect.ExitUsage
+	}
 	perCase := f.Expectations.Runs
 	if flagSet(fs, "runs") {
 		perCase = *runs
@@ -246,10 +250,15 @@ func runExpect(ctx context.Context, f *expect.File, version string, runs int, di
 		fmt.Fprintf(stderr, "oversold expect: %v\n", err)
 		return expect.ExitInconclusive
 	}
-	fmt.Fprintf(stdout, "oversold expect: %s, %d cases, %d runs each, medusa %s, out %s\n", f.Path, len(f.Expectations.Cases), runs, version, outDir)
+	covered, other := f.Expectations.For(version)
+	fmt.Fprintf(stdout, "oversold expect: %s, %d cases, %d runs each, medusa %s, out %s\n", f.Path, len(covered), runs, version, outDir)
+	for _, c := range other {
+		sum.Skipped = append(sum.Skipped, expect.SkippedFrom(c))
+		fmt.Fprintf(stdout, "oversold expect: not running %s%s, it covers medusa %s\n", c.File.Scenario.Name, noteSuffix(c.Note), c.Range())
+	}
 
 	prepared := prepare(ctx, dir, env, version, sum, masker)
-	for _, c := range f.Expectations.Cases {
+	for _, c := range covered {
 		if !prepared {
 			sum.Cases = append(sum.Cases, expect.CaseFrom(c, runs, nil, "", fmt.Errorf("not run, the stack could not be prepared"), masker))
 			continue
@@ -300,6 +309,13 @@ func runExpect(ctx context.Context, f *expect.File, version string, runs int, di
 	fmt.Fprintln(stdout, jsonPath)
 	fmt.Fprintln(stdout, mdPath)
 	return sum.ExitCode
+}
+
+func noteSuffix(note string) string {
+	if note == "" {
+		return ""
+	}
+	return " (" + note + ")"
 }
 
 func prepare(ctx context.Context, dir string, env envfile.Env, version string, sum *expect.Summary, masker *history.Masker) bool {

@@ -24,11 +24,12 @@ commands:
             report match the recomputed ones, 1 otherwise, 2 if the folder cannot be read
   export    copy a run folder's scenario, report and gzipped histories to dest
             oversold export runs/<folder> <dest>
-  expect    run every case of an expectations file on one Medusa version and
-            compare each check with what the file expects
+  expect    run the cases of an expectations file that cover one Medusa
+            version and compare each check with what the file expects
             oversold expect expectations/medusa.yaml [--version X] [--runs N]
-            exit 0 every expectation met, 1 one not met, 2 invalid file or bad
-            usage, 3 a run was inconclusive or the harness failed
+            exit 0 every expectation met, 1 one not met, 2 invalid file, bad
+            usage or no case for the version, 3 a run was inconclusive or the
+            harness failed
   versions  print the Medusa versions Oversold can run, oldest first
   variant   list the build variants, or check one and print its fields
             oversold variant [name]

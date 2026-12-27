@@ -1,6 +1,7 @@
 package targets
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,17 +100,26 @@ func readVersions(root, engine string) ([]string, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no %s versions under %s", engine, filepath.ToSlash(filepath.Join("targets", engine, "versions")))
 	}
-	slices.SortFunc(out, compareVersions)
+	slices.SortFunc(out, CompareVersions)
 	return out, nil
 }
 
-func compareVersions(a, b string) int {
+func ValidVersion(v string) bool {
+	return versionName.MatchString(v)
+}
+
+func CompareVersions(a, b string) int {
 	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range pa {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
+	for i := range max(len(pa), len(pb)) {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
 		if x != y {
-			return x - y
+			return cmp.Compare(x, y)
 		}
 	}
 	return 0

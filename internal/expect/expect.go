@@ -53,9 +53,64 @@ type Expectations struct {
 type Case struct {
 	Scenario string            `yaml:"scenario"`
 	Note     string            `yaml:"note"`
+	From     *string           `yaml:"from"`
+	Until    *string           `yaml:"until"`
 	Expect   map[string]string `yaml:"expect"`
 
 	File *scenario.File `yaml:"-"`
+}
+
+func (c Case) Covers(version string) bool {
+	if c.From != nil && targets.CompareVersions(version, *c.From) < 0 {
+		return false
+	}
+	if c.Until != nil && targets.CompareVersions(version, *c.Until) > 0 {
+		return false
+	}
+	return true
+}
+
+func (c Case) Range() string {
+	from, until := value(c.From), value(c.Until)
+	switch {
+	case from != "" && from == until:
+		return from + " only"
+	case from != "" && until != "":
+		return from + " to " + until
+	case from != "":
+		return from + " and later"
+	case until != "":
+		return until + " and earlier"
+	}
+	return "every version"
+}
+
+func value(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func overlap(a, b Case) bool {
+	if a.From != nil && b.Until != nil && targets.CompareVersions(*a.From, *b.Until) > 0 {
+		return false
+	}
+	if b.From != nil && a.Until != nil && targets.CompareVersions(*b.From, *a.Until) > 0 {
+		return false
+	}
+	return true
+}
+
+func (e *Expectations) For(version string) (run, other []Case) {
+	for _, c := range e.Cases {
+		if c.Covers(version) {
+			run = append(run, c)
+		} else {
+			other = append(other, c)
+		}
+	}
+	return run, other
 }
 
 type File struct {
@@ -120,12 +175,26 @@ func (e *Expectations) validate(root string) []string {
 		add("cases: at least one case")
 	}
 
-	seen := map[string]int{}
+	seen := map[string][]int{}
 	for i := range e.Cases {
 		c := &e.Cases[i]
 		at := fmt.Sprintf("cases[%d]", i)
 		if strings.ContainsAny(c.Note, "\n\r") || len(c.Note) > MaxNoteLen {
 			add("%s.note: one line of at most %d characters", at, MaxNoteLen)
+		}
+		bounds := true
+		for _, b := range []struct {
+			field string
+			v     *string
+		}{{"from", c.From}, {"until", c.Until}} {
+			if b.v != nil && !targets.ValidVersion(*b.v) {
+				add("%s.%s: got %q, want a Medusa version like 2.25.1", at, b.field, *b.v)
+				bounds = false
+			}
+		}
+		if bounds && c.From != nil && c.Until != nil && targets.CompareVersions(*c.From, *c.Until) > 0 {
+			add("%s: from %s is after until %s", at, *c.From, *c.Until)
+			bounds = false
 		}
 		if c.Scenario == "" {
 			add("%s.scenario: required, a scenario file relative to the repository root", at)
@@ -135,11 +204,14 @@ func (e *Expectations) validate(root string) []string {
 			add("%s.scenario: %q must be a clean .yaml path relative to the repository root", at, c.Scenario)
 			continue
 		}
-		if j, ok := seen[c.Scenario]; ok {
-			add("%s.scenario: %s is already cases[%d]", at, c.Scenario, j)
-			continue
+		if bounds {
+			clash := slices.IndexFunc(seen[c.Scenario], func(j int) bool { return overlap(e.Cases[j], *c) })
+			if clash >= 0 {
+				add("%s.scenario: %s is already cases[%d], and two cases for one scenario need from and until ranges that do not overlap", at, c.Scenario, seen[c.Scenario][clash])
+				continue
+			}
+			seen[c.Scenario] = append(seen[c.Scenario], i)
 		}
-		seen[c.Scenario] = i
 
 		f, problems := scenario.Load(filepath.Join(root, c.Scenario))
 		if f == nil {
@@ -231,6 +303,8 @@ type CaseResult struct {
 	File             string        `json:"file"`
 	SHA256           string        `json:"sha256"`
 	Note             string        `json:"note,omitempty"`
+	From             string        `json:"from,omitempty"`
+	Until            string        `json:"until,omitempty"`
 	Folder           string        `json:"folder,omitempty"`
 	RunsPlanned      int           `json:"runs_planned"`
 	RunsRecorded     int           `json:"runs_recorded"`
@@ -242,7 +316,7 @@ type CaseResult struct {
 }
 
 func CaseFrom(c Case, runs int, rep *report.Report, folder string, err error, masker *history.Masker) CaseResult {
-	r := CaseResult{Scenario: c.File.Scenario.Name, File: c.Scenario, SHA256: c.File.SHA256, Note: c.Note, Folder: folder, RunsPlanned: runs}
+	r := CaseResult{Scenario: c.File.Scenario.Name, File: c.Scenario, SHA256: c.File.SHA256, Note: c.Note, From: value(c.From), Until: value(c.Until), Folder: folder, RunsPlanned: runs}
 	if err != nil {
 		r.Error = masker.String(err.Error())
 		r.ExitCode = ExitInconclusive
@@ -279,6 +353,19 @@ func CaseFrom(c Case, runs int, rep *report.Report, folder string, err error, ma
 	return r
 }
 
+type SkippedCase struct {
+	Scenario string `json:"scenario"`
+	File     string `json:"file"`
+	Note     string `json:"note,omitempty"`
+	From     string `json:"from,omitempty"`
+	Until    string `json:"until,omitempty"`
+	Range    string `json:"range"`
+}
+
+func SkippedFrom(c Case) SkippedCase {
+	return SkippedCase{Scenario: c.File.Scenario.Name, File: c.Scenario, Note: c.Note, From: value(c.From), Until: value(c.Until), Range: c.Range()}
+}
+
 type Prepare struct {
 	ImageBuilt      bool    `json:"image_built"`
 	ImageSeconds    float64 `json:"image_seconds"`
@@ -304,6 +391,7 @@ type Summary struct {
 	Seconds       float64           `json:"seconds"`
 	Prepare       Prepare           `json:"prepare"`
 	Cases         []CaseResult      `json:"cases"`
+	Skipped       []SkippedCase     `json:"skipped,omitempty"`
 	Unmet         []string          `json:"unmet"`
 	Problems      []string          `json:"problems"`
 	ExitCode      int               `json:"exit_code"`
@@ -435,6 +523,12 @@ func (s *Summary) Markdown() string {
 			fmt.Fprintf(&b, "- %s\n", escape(p))
 		}
 	}
+	if len(s.Skipped) > 0 {
+		fmt.Fprintf(&b, "\n## Not run on Medusa %s\n\n", s.MedusaVersion)
+		for _, c := range s.Skipped {
+			fmt.Fprintf(&b, "- %s%s: covers Medusa %s\n", c.Scenario, noteText(c.Note), c.Range)
+		}
+	}
 	b.WriteString("\n## Run sets\n\n")
 	for _, c := range s.Cases {
 		if c.Folder == "" {
@@ -444,6 +538,13 @@ func (s *Summary) Markdown() string {
 		fmt.Fprintf(&b, "- [%s](%s/report.md), exit code %d\n", c.Scenario, c.Folder, c.ExitCode)
 	}
 	return b.String()
+}
+
+func noteText(note string) string {
+	if note == "" {
+		return ""
+	}
+	return " (" + escape(note) + ")"
 }
 
 func escape(s string) string {

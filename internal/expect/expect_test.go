@@ -1,7 +1,9 @@
 package expect
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -25,33 +27,47 @@ func TestShippedExpectations(t *testing.T) {
 		t.Fatalf("%q", problems)
 	}
 	e := f.Expectations
-	if e.Runs != 3 || len(e.Cases) != 8 {
+	if e.Runs != 3 || len(e.Cases) != 9 {
 		t.Fatalf("runs %d, cases %d", e.Runs, len(e.Cases))
 	}
-	want := map[string]map[string]string{
-		"single-cart-over-demand":             {"no_oversell": FailEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"normal-checkout":                     {"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"last-unit-two-servers":               {"no_oversell": FailAtLeastOnce, "reserved_matches_reservations": FailAtLeastOnce, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"last-unit-one-server":                {"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"counter-two-servers":                 {"no_oversell": PassEveryRun, "reserved_matches_reservations": FailAtLeastOnce, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"counter-one-server":                  {"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"last-unit-two-servers-redis-locking": {"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
-		"counter-two-servers-redis-locking":   {"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun},
+	allPass := map[string]string{"no_oversell": PassEveryRun, "reserved_matches_reservations": PassEveryRun, "one_order_per_cart": PassEveryRun, "no_orphaned_orders": PassEveryRun, "no_missing_orders": PassEveryRun}
+	with := func(changes map[string]string) map[string]string {
+		m := maps.Clone(allPass)
+		maps.Copy(m, changes)
+		return m
 	}
-	for _, c := range e.Cases {
-		name := c.File.Scenario.Name
-		w, ok := want[name]
-		if !ok {
-			t.Errorf("unexpected case %s", name)
+	want := []struct {
+		name, from, until string
+		expect            map[string]string
+	}{
+		{"single-cart-over-demand", "", "2.25.0", with(map[string]string{"no_oversell": FailEveryRun})},
+		{"single-cart-over-demand", "2.25.1", "", allPass},
+		{"normal-checkout", "", "", allPass},
+		{"last-unit-two-servers", "", "", with(map[string]string{"no_oversell": FailAtLeastOnce, "reserved_matches_reservations": FailAtLeastOnce})},
+		{"last-unit-one-server", "", "", allPass},
+		{"last-unit-two-servers-redis-locking", "", "", allPass},
+		{"counter-two-servers", "", "", with(map[string]string{"reserved_matches_reservations": FailAtLeastOnce})},
+		{"counter-one-server", "", "", allPass},
+		{"counter-two-servers-redis-locking", "", "", allPass},
+	}
+	for i, w := range want {
+		c := e.Cases[i]
+		if c.File.Scenario.Name != w.name || value(c.From) != w.from || value(c.Until) != w.until || !maps.Equal(c.Expect, w.expect) {
+			t.Errorf("cases[%d] = %s from %q until %q %v, want %s from %q until %q %v", i, c.File.Scenario.Name, value(c.From), value(c.Until), c.Expect, w.name, w.from, w.until, w.expect)
+		}
+	}
+	for _, v := range []string{"2.19.0", "2.21.2", "2.22.0", "2.23.1", "2.25.0", "2.25.1", "2.25.3", "2.25.5"} {
+		run, other := e.For(v)
+		if len(run) != 8 || len(other) != 1 {
+			t.Errorf("medusa %s: %d cases run, %d do not", v, len(run), len(other))
 			continue
 		}
-		if len(c.Expect) != len(w) {
-			t.Errorf("%s: %v", name, c.Expect)
+		first := e.Cases[0]
+		if targets.CompareVersions(v, "2.25.1") >= 0 {
+			first = e.Cases[1]
 		}
-		for k, v := range w {
-			if c.Expect[k] != v {
-				t.Errorf("%s %s = %q, want %q", name, k, c.Expect[k], v)
-			}
+		if run[0].Note != first.Note || other[0].Note == first.Note {
+			t.Errorf("medusa %s runs %q and leaves out %q", v, run[0].Note, other[0].Note)
 		}
 	}
 }
@@ -126,6 +142,201 @@ func TestBadFiles(t *testing.T) {
 				t.Errorf("want problem containing %q, got:\n%s", tt.want, joined)
 			}
 		})
+	}
+}
+
+var passing = map[string][2]int{"no_oversell": {0, 3}, "reserved_matches_reservations": {0, 3}, "one_order_per_cart": {0, 3}, "no_orphaned_orders": {0, 3}, "no_missing_orders": {0, 3}}
+
+func withBounds(bounds string) string {
+	return strings.Replace(good, `    note: "#16502"`, `    note: "#16502"`+bounds, 1)
+}
+
+func TestBounds(t *testing.T) {
+	tests := []struct {
+		bounds  string
+		rng     string
+		in, out []string
+	}{
+		{"\n    from: 2.25.1", "2.25.1 and later", []string{"2.25.1", "2.25.10", "3.0.0"}, []string{"2.25.0", "2.23.1", "2.9.9"}},
+		{"\n    until: 2.25.0", "2.25.0 and earlier", []string{"2.19.0", "2.25.0"}, []string{"2.25.1", "2.25.10", "3.0.0"}},
+		{"\n    from: 2.22.0\n    until: 2.25.0", "2.22.0 to 2.25.0", []string{"2.22.0", "2.23.1", "2.25.0"}, []string{"2.21.2", "2.25.1"}},
+		{"\n    from: \"2.25.1\"\n    until: \"2.25.1\"", "2.25.1 only", []string{"2.25.1"}, []string{"2.25.0", "2.25.2"}},
+		{"", "every version", []string{"0.0.1", "2.19.0", "2.25.1", "99.0.0"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.rng, func(t *testing.T) {
+			e, problems := Parse([]byte(withBounds(tt.bounds)), root(t))
+			if len(problems) != 0 {
+				t.Fatalf("%q", problems)
+			}
+			c := e.Cases[0]
+			if c.Range() != tt.rng {
+				t.Errorf("range %q, want %q", c.Range(), tt.rng)
+			}
+			for _, v := range tt.in {
+				if !c.Covers(v) {
+					t.Errorf("does not cover %s", v)
+				}
+				if run, other := e.For(v); len(run) != 2 || len(other) != 0 {
+					t.Errorf("medusa %s: %d cases run, %d do not", v, len(run), len(other))
+				}
+			}
+			for _, v := range tt.out {
+				if c.Covers(v) {
+					t.Errorf("covers %s", v)
+				}
+				if run, other := e.For(v); len(run) != 1 || run[0].Scenario != "scenarios/medusa/normal-checkout.yaml" || len(other) != 1 {
+					t.Errorf("medusa %s: %d cases run, %d do not", v, len(run), len(other))
+				}
+			}
+		})
+	}
+}
+
+func TestBadBounds(t *testing.T) {
+	tests := []struct {
+		name, bounds, want string
+	}{
+		{"two parts", "\n    from: 2.25", `cases[0].from: got "2.25", want a Medusa version like 2.25.1`},
+		{"one part", "\n    until: 2", `cases[0].until: got "2", want a Medusa version like 2.25.1`},
+		{"leading v", "\n    until: v2.25.0", `cases[0].until: got "v2.25.0"`},
+		{"word", "\n    from: latest", `cases[0].from: got "latest"`},
+		{"pre-release", "\n    until: 2.25.1-rc.1", `cases[0].until: got "2.25.1-rc.1"`},
+		{"empty", "\n    from: \"\"", `cases[0].from: got ""`},
+		{"list", "\n    from: [2.25.1]", "cannot unmarshal !!seq into string"},
+		{"from after until", "\n    from: 2.25.1\n    until: 2.25.0", "cases[0]: from 2.25.1 is after until 2.25.0"},
+		{"from after until by number", "\n    from: 2.25.10\n    until: 2.25.9", "cases[0]: from 2.25.10 is after until 2.25.9"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, problems := Parse([]byte(withBounds(tt.bounds)), root(t))
+			if joined := strings.Join(problems, "\n"); !strings.Contains(joined, tt.want) {
+				t.Errorf("want problem containing %q, got:\n%s", tt.want, joined)
+			}
+		})
+	}
+}
+
+func sameScenario(bounds ...string) string {
+	var b strings.Builder
+	b.WriteString("schema: oversold.expect/v1\nruns: 3\ncases:\n")
+	for _, bound := range bounds {
+		b.WriteString("  - scenario: scenarios/medusa/single-cart-over-demand.yaml" + bound + "\n    expect:\n      no_oversell: pass_every_run\n      reserved_matches_reservations: pass_every_run\n      one_order_per_cart: pass_every_run\n      no_orphaned_orders: pass_every_run\n      no_missing_orders: pass_every_run\n")
+	}
+	return b.String()
+}
+
+func TestOneScenarioInSeveralCases(t *testing.T) {
+	const (
+		none       = ""
+		until250   = "\n    until: 2.25.0"
+		from250    = "\n    from: 2.25.0"
+		from251    = "\n    from: 2.25.1"
+		old        = "\n    from: 2.19.0\n    until: 2.21.2"
+		middle     = "\n    from: 2.22.0\n    until: 2.23.1"
+		acrossTwo  = "\n    from: 2.21.0\n    until: 2.22.0"
+		fromMiddle = "\n    from: 2.23.1"
+	)
+	tests := []struct {
+		name   string
+		bounds []string
+		want   string
+	}{
+		{"until then from the next release", []string{until250, from251}, ""},
+		{"from then until the release before", []string{from251, until250}, ""},
+		{"three ranges apart", []string{old, middle, from251}, ""},
+		{"both without bounds", []string{none, none}, "cases[1].scenario: scenarios/medusa/single-cart-over-demand.yaml is already cases[0], and two cases for one scenario need from and until ranges that do not overlap"},
+		{"one without bounds", []string{none, from251}, "cases[1].scenario: scenarios/medusa/single-cart-over-demand.yaml is already cases[0]"},
+		{"sharing one release", []string{until250, from250}, "cases[1].scenario: scenarios/medusa/single-cart-over-demand.yaml is already cases[0]"},
+		{"sharing the end of a range", []string{middle, fromMiddle}, "cases[1].scenario: scenarios/medusa/single-cart-over-demand.yaml is already cases[0]"},
+		{"third overlaps the first", []string{old, middle, acrossTwo}, "cases[2].scenario: scenarios/medusa/single-cart-over-demand.yaml is already cases[0]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, problems := Parse([]byte(sameScenario(tt.bounds...)), root(t))
+			joined := strings.Join(problems, "\n")
+			if tt.want == "" && len(problems) != 0 {
+				t.Errorf("want no problems, got:\n%s", joined)
+			}
+			if tt.want != "" && (len(problems) != 1 || !strings.Contains(joined, tt.want)) {
+				t.Errorf("want one problem containing %q, got:\n%s", tt.want, joined)
+			}
+		})
+	}
+}
+
+func TestFileWithoutBounds(t *testing.T) {
+	e, problems := Parse([]byte(good), root(t))
+	if len(problems) != 0 {
+		t.Fatalf("%q", problems)
+	}
+	for _, v := range []string{"0.0.1", "2.19.0", "2.25.0", "2.25.1", "99.0.0"} {
+		if run, other := e.For(v); len(run) != len(e.Cases) || len(other) != 0 {
+			t.Errorf("medusa %s: %d cases run, %d do not", v, len(run), len(other))
+		}
+	}
+	m := history.NewMasker()
+	s := &Summary{MedusaVersion: "2.25.1"}
+	for _, c := range e.Cases {
+		if c.From != nil || c.Until != nil || c.Range() != "every version" {
+			t.Errorf("%s: from %v until %v, range %q", c.Scenario, c.From, c.Until, c.Range())
+		}
+		s.Cases = append(s.Cases, CaseFrom(c, 3, fakeReport(3, passing, 0, 0), "a", nil, m))
+	}
+	s.Finish()
+	if s.ExitCode != 1 || len(s.Unmet) != 1 {
+		t.Errorf("exit %d, unmet %q, want only the #16502 case unmet", s.ExitCode, s.Unmet)
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"from"`, `"until"`, `"skipped"`, `"range"`} {
+		if strings.Contains(string(b), key) {
+			t.Errorf("summary of a file without bounds has %s: %s", key, b)
+		}
+	}
+	if strings.Contains(s.Markdown(), "Not run on") {
+		t.Errorf("markdown:\n%s", s.Markdown())
+	}
+}
+
+func TestSummaryListsCasesForOtherVersions(t *testing.T) {
+	f, problems := Load("../../expectations/medusa.yaml")
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	run, other := f.Expectations.For("2.25.1")
+	m := history.NewMasker()
+	s := &Summary{MedusaVersion: "2.25.1"}
+	s.Cases = append(s.Cases, CaseFrom(run[0], 3, fakeReport(3, passing, 0, 0), "a", nil, m))
+	for _, c := range other {
+		s.Skipped = append(s.Skipped, SkippedFrom(c))
+	}
+	s.Finish()
+	if s.ExitCode != 0 || len(s.Unmet) != 0 || len(s.Problems) != 0 {
+		t.Fatalf("exit %d, unmet %q, problems %q", s.ExitCode, s.Unmet, s.Problems)
+	}
+	md := s.Markdown()
+	for _, want := range []string{
+		"| single-cart-over-demand | #16502, from 2.25.1 where Medusa sums line items | no_oversell | fail 0 of 3 | pass_every_run | yes |",
+		"## Not run on Medusa 2.25.1\n\n- single-cart-over-demand (#16502): covers Medusa 2.25.0 and earlier\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("want %q in markdown:\n%s", want, md)
+		}
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"note":"#16502, from 2.25.1 where Medusa sums line items","from":"2.25.1"`,
+		`"skipped":[{"scenario":"single-cart-over-demand","file":"scenarios/medusa/single-cart-over-demand.yaml","note":"#16502","until":"2.25.0","range":"2.25.0 and earlier"}]`,
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("want %s in %s", want, b)
+		}
 	}
 }
 

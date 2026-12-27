@@ -27,7 +27,7 @@ func TestRepositoryVersions(t *testing.T) {
 			folders = append(folders, e.Name())
 		}
 	}
-	if len(got) != len(folders) || !slices.IsSortedFunc(got, compareVersions) {
+	if len(got) != len(folders) || !slices.IsSortedFunc(got, CompareVersions) {
 		t.Errorf("versions = %v, folders %v", got, folders)
 	}
 	for _, v := range []string{"2.19.0", "2.21.2", "2.22.0"} {
@@ -144,5 +144,33 @@ func TestCheckRefusesMissingFolderAndEngine(t *testing.T) {
 	}
 	if _, err := Versions(root, "medusa"); err == nil {
 		t.Error("a root without a versions folder should be refused")
+	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"2.25.1", "2.25.1", 0},
+		{"2.25.0", "2.25.1", -1},
+		{"2.25.10", "2.25.9", 1},
+		{"2.9.0", "2.10.0", -1},
+		{"3.0.0", "2.99.99", 1},
+	}
+	for _, tt := range tests {
+		if got := CompareVersions(tt.a, tt.b); got != tt.want {
+			t.Errorf("CompareVersions(%s, %s) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+	for _, v := range []string{"2.25.1", "10.0.0"} {
+		if !ValidVersion(v) {
+			t.Errorf("%q should be a version", v)
+		}
+	}
+	for _, v := range []string{"", "2.25", "v2.25.1", "2.25.1-rc.1", "2.25.x", " 2.25.1", "2.25.1\n"} {
+		if ValidVersion(v) {
+			t.Errorf("%q should not be a version", v)
+		}
 	}
 }

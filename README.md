@@ -81,7 +81,8 @@ make repro MEDUSA=2.21.2
 
 | Case | Targets | Expected |
 |---|---|---|
-| single-cart-over-demand | [#16502](https://github.com/medusajs/medusa/issues/16502) | `no_oversell` fails in every run, the other checks pass in every run |
+| single-cart-over-demand, until 2.25.0 | [#16502](https://github.com/medusajs/medusa/issues/16502) | `no_oversell` fails in every run, the other checks pass in every run |
+| single-cart-over-demand, from 2.25.1 | #16502, from 2.25.1 where Medusa sums line items | every check passes in every run |
 | normal-checkout | control for #16502 | every check passes in every run |
 | last-unit-two-servers | [#17032](https://github.com/medusajs/medusa/issues/17032) | `no_oversell` and `reserved_matches_reservations` fail in at least one run, the other checks pass in every run |
 | last-unit-one-server | control for #17032 | every check passes in every run |
@@ -90,7 +91,9 @@ make repro MEDUSA=2.21.2
 | counter-one-server | control for #17032 | every check passes in every run |
 | counter-two-servers-redis-locking | control for #17032 with Redis locking | every check passes in every run |
 
-Exit 0, or a green repro badge, means the known bugs still reproduced and the controls still passed on that version. Exit 1 means an expectation was not met, and 3 means a run was inconclusive or the harness failed, so the counts cannot be trusted. Make itself exits 2 whenever the command fails, and its last line, `make: *** [repro] Error N`, shows the code from `oversold expect`. The table, `summary.md` and every run folder are in `runs/<UTC time>-expect-<version>/`. [docs/expect-format.md](docs/expect-format.md) describes the file.
+A case with `from` or `until` runs only on the Medusa releases in that range, both ends included.
+
+Exit 0, or a green repro badge, means every expectation was met on that version: each known bug still reproduced where the file expects it to, and the controls still passed. Exit 1 means an expectation was not met, and 3 means a run was inconclusive or the harness failed, so the counts cannot be trusted. Make itself exits 2 whenever the command fails, and its last line, `make: *** [repro] Error N`, shows the code from `oversold expect`. The table, `summary.md` and every run folder are in `runs/<UTC time>-expect-<version>/`. [docs/expect-format.md](docs/expect-format.md) describes the file.
 
 Measured on one Apple Silicon Mac with Docker Desktop: the first `make repro` for a version built its Medusa image in 41 seconds and its template database in 7 seconds, and took 2 minutes 36 seconds in all. With the image already built, it took 1 minute 58 seconds, including the template. On a fresh machine, pulling the Node and Postgres base images adds to the first run.
 
@@ -211,7 +214,7 @@ make down
 
 Both commands exit 0 when every chosen check passed in every run, 1 when any check failed, 2 for an invalid scenario or bad usage, and 3 when nothing failed but a run was inconclusive.
 
-`oversold versions` prints the Medusa versions Oversold can run, oldest first. `oversold variant` lists the build variants, and `oversold variant <name>` checks one and prints its fields. `oversold image-inputs` prints the `oversold.image-inputs` label value for one image, for `--version X` or `MEDUSA_VERSION` and an optional `--variant NAME`, and with `--files` the list of files it is the SHA-256 of. `oversold expect <file>` runs every case of an expectations file on one version, `--version X` or the newest, and exits 0 when every expectation was met, 1 when one was not, 2 for an invalid file or bad usage, and 3 when a run was inconclusive or the harness failed.
+`oversold versions` prints the Medusa versions Oversold can run, oldest first. `oversold variant` lists the build variants, and `oversold variant <name>` checks one and prints its fields. `oversold image-inputs` prints the `oversold.image-inputs` label value for one image, for `--version X` or `MEDUSA_VERSION` and an optional `--variant NAME`, and with `--files` the list of files it is the SHA-256 of. `oversold expect <file>` runs the cases of an expectations file that cover one version, `--version X` or the newest, and exits 0 when every expectation was met, 1 when one was not, 2 for an invalid file, bad usage or no case for that version, and 3 when a run was inconclusive or the harness failed.
 
 To add a Medusa version, run `scripts/add-medusa-version.sh X.Y.Z` and commit the folder it creates. The script copies the newest folder under `targets/medusa/versions/`, sets every `@medusajs` package to exactly X.Y.Z, copies `engines.node` from `@medusajs/medusa@X.Y.Z`, stops if the Node version in `targets/medusa/Dockerfile` does not satisfy it, and makes the lockfile inside that Node image. It needs Docker, Go and network access to npm.
 
